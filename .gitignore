@@ -1,0 +1,9 @@
+# Obsidian runtime state (not config)
+**/.obsidian/workspace.json
+**/.obsidian/workspaces.json
+**/.obsidian/bookmarks.json
+**/.obsidian/plugins/obsidian-git/obsidian_askpass.sh
+
+# OS
+.DS_Store
+Thumbs.db

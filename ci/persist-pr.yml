@@ -1,0 +1,230 @@
+# Persist PR to Obsidian vault — full conversation capture
+#
+# Captures PR metadata, description, reviews, discussion comments,
+# and code review threads on merge. Writes to {vault}/10 PRs/.
+#
+# Setup:
+#   1. Copy this file to your project's .github/workflows/persist-pr.yml
+#   2. Ensure the vault directory follows the "{Project} - docs" convention
+#   3. Or set the VAULT_DIR env var to override auto-detection
+
+name: Persist PR
+
+on:
+  pull_request:
+    types: [closed]
+
+jobs:
+  persist:
+    if: github.event.pull_request.merged == true
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: read
+
+    env:
+      GH_TOKEN: ${{ github.token }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.ref }}
+
+      - name: Generate PR doc
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          PR_BRANCH: ${{ github.event.pull_request.head.ref }}
+          PR_BASE: ${{ github.event.pull_request.base.ref }}
+          PR_MERGED_AT: ${{ github.event.pull_request.merged_at }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          PR_LABELS: ${{ join(github.event.pull_request.labels.*.name, ', ') }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+
+          # --- Vault detection ---
+          if [ -z "${VAULT_DIR:-}" ]; then
+            VAULT_DIR=$(ls -d *" - docs" 2>/dev/null | head -1 || true)
+          fi
+          if [ -z "$VAULT_DIR" ]; then
+            echo "ERROR: No vault directory found. Set VAULT_DIR env var." >&2
+            exit 1
+          fi
+
+          PR_DIR="$VAULT_DIR/10 PRs"
+          mkdir -p "$PR_DIR"
+
+          # --- Slug and filename ---
+          SLUG=$(echo "$PR_TITLE" | tr '[:upper:]' '[:lower:]' | sed 's/[^a-z0-9]/-/g; s/-\+/-/g; s/^-\|-$//g' | cut -c1-60)
+          FILENAME="$PR_DIR/pr-${PR_NUMBER}-${SLUG}.md"
+          TMPFILE=$(mktemp)
+          MERGED_DATE=$(echo "$PR_MERGED_AT" | cut -c1-10)
+
+          # --- Fetch PR body ---
+          PR_BODY=$(gh api "repos/$REPO/pulls/$PR_NUMBER" --jq '.body // ""')
+
+          # --- Fetch reviews (merge paginated arrays with jq -s) ---
+          REVIEWS_JSON=$(gh api --paginate "repos/$REPO/pulls/$PR_NUMBER/reviews" | jq -s 'add // []')
+
+          # Build reviewers as YAML list items
+          REVIEWERS_YAML=$(echo "$REVIEWS_JSON" | jq -r '[.[].user.login] | unique | .[] | "  - " + .' 2>/dev/null || echo "")
+
+          # Determine overall review result (last non-COMMENTED state wins)
+          REVIEW_RESULT=$(echo "$REVIEWS_JSON" | jq -r '
+            [.[] | select(.state != "COMMENTED")] | last | .state // "none"
+          ' 2>/dev/null || echo "none")
+          REVIEW_RESULT=$(echo "$REVIEW_RESULT" | tr '[:upper:]' '[:lower:]' | sed 's/_/ /g')
+
+          REVIEWS_MD=$(echo "$REVIEWS_JSON" | jq -r '
+            .[] | select(.body != null and .body != "") |
+            "### @\(.user.login) — \(.state) (\(.submitted_at | split("T")[0]))\n\n\(.body)\n"
+          ' 2>/dev/null || echo "")
+
+          # Reviews without body (just the decision)
+          REVIEWS_DECISIONS=$(echo "$REVIEWS_JSON" | jq -r '
+            .[] | select(.body == null or .body == "") |
+            "### @\(.user.login) — \(.state) (\(.submitted_at | split("T")[0]))\n"
+          ' 2>/dev/null || echo "")
+
+          # --- Fetch discussion comments (merge paginated arrays) ---
+          DISCUSSION_JSON=$(gh api --paginate "repos/$REPO/issues/$PR_NUMBER/comments" | jq -s 'add // []')
+
+          DISCUSSION_MD=$(echo "$DISCUSSION_JSON" | jq -r '
+            .[] |
+            "> **@\(.user.login)** (\(.created_at | split("T")[0]) \(.created_at | split("T")[1] | split("Z")[0] | split(":")[0:2] | join(":"))):\n> \(.body | gsub("\n"; "\n> "))\n"
+          ' 2>/dev/null || echo "")
+
+          DISCUSSION_COUNT=$(echo "$DISCUSSION_JSON" | jq 'length' 2>/dev/null || echo "0")
+          DISCUSSION_COUNT=$((DISCUSSION_COUNT + 0))
+
+          # --- Fetch code review comments (merge paginated arrays) ---
+          CODE_COMMENTS_JSON=$(gh api --paginate "repos/$REPO/pulls/$PR_NUMBER/comments" | jq -s 'add // []')
+
+          CODE_COMMENTS_COUNT=$(echo "$CODE_COMMENTS_JSON" | jq 'length' 2>/dev/null || echo "0")
+          CODE_COMMENTS_COUNT=$((CODE_COMMENTS_COUNT + 0))
+
+          # Group code comments by file path, sorted by line
+          CODE_COMMENTS_MD=$(echo "$CODE_COMMENTS_JSON" | jq -r '
+            group_by(.path) | .[] |
+            "### `\(.[0].path)`\n\n" +
+            ([.[] |
+              (if .diff_hunk then "```diff\n\(.diff_hunk)\n```\n\n" else "" end) +
+              "> **@\(.user.login)** (\(.created_at | split("T")[0]))" +
+              (if .in_reply_to_id then " *(reply)*" else "" end) +
+              ":\n> \(.body | gsub("\n"; "\n> "))\n"
+            ] | join("\n"))
+          ' 2>/dev/null || echo "")
+
+          TOTAL_COMMENTS=$((DISCUSSION_COUNT + CODE_COMMENTS_COUNT))
+
+          # --- Build labels as YAML list ---
+          LABELS_YAML=""
+          if [ -n "$PR_LABELS" ]; then
+            LABELS_YAML=$(echo "$PR_LABELS" | tr ',' '\n' | sed 's/^ *//; s/ *$//' | while read -r label; do
+              echo "  - \"$label\""
+            done)
+          fi
+
+          # --- Escape strings for YAML ---
+          yaml_quote() {
+            local val="$1"
+            # If value contains YAML-special chars, wrap in double quotes
+            if echo "$val" | grep -qE '[:#{}\[\],&*?|>!%@`]'; then
+              val=$(echo "$val" | sed 's/\\/\\\\/g; s/"/\\"/g')
+              echo "\"$val\""
+            else
+              echo "$val"
+            fi
+          }
+
+          # --- Write frontmatter to temp file (no indentation issues) ---
+          {
+            echo "---"
+            echo "tags:"
+            echo "  - history/pr"
+            echo "pr: ${PR_NUMBER}"
+            echo "date merged: ${MERGED_DATE}"
+            echo "author: $(yaml_quote "$PR_AUTHOR")"
+            echo "branch: $(yaml_quote "$PR_BRANCH")"
+            echo "base: $(yaml_quote "$PR_BASE")"
+            if [ -n "$LABELS_YAML" ]; then
+              echo "labels:"
+              printf '%s\n' "$LABELS_YAML"
+            else
+              echo "labels: []"
+            fi
+            if [ -n "$REVIEWERS_YAML" ]; then
+              echo "reviewers:"
+              printf '%s\n' "$REVIEWERS_YAML"
+            else
+              echo "reviewers: []"
+            fi
+            echo "review-result: $(yaml_quote "$REVIEW_RESULT")"
+            echo "comment-count: ${TOTAL_COMMENTS}"
+            echo "github: ${PR_URL}"
+            echo "---"
+            echo ""
+            echo "# PR #${PR_NUMBER}: ${PR_TITLE}"
+            echo ""
+            echo "#history/pr"
+            echo ""
+            echo "**Merged**: ${MERGED_DATE}"
+            echo "**Author**: ${PR_AUTHOR}"
+            echo "**Branch**: \`${PR_BRANCH}\` -> \`${PR_BASE}\`"
+            echo "**Labels**: ${PR_LABELS}"
+            echo "**GitHub**: [#${PR_NUMBER}](${PR_URL})"
+            echo ""
+            echo "---"
+            echo ""
+            echo "## Description"
+            echo ""
+            printf '%s\n' "$PR_BODY"
+            echo ""
+            echo "---"
+            echo ""
+            echo "## Reviews"
+            echo ""
+            if [ -n "$REVIEWS_MD" ] || [ -n "$REVIEWS_DECISIONS" ]; then
+              printf '%s\n' "$REVIEWS_MD"
+              printf '%s\n' "$REVIEWS_DECISIONS"
+            else
+              echo "*No reviews.*"
+            fi
+            echo ""
+            echo "---"
+            echo ""
+            echo "## Discussion"
+            echo ""
+            if [ -n "$DISCUSSION_MD" ] && [ "$DISCUSSION_COUNT" -gt 0 ]; then
+              printf '%s\n' "$DISCUSSION_MD"
+            else
+              echo "*No discussion comments.*"
+            fi
+            echo ""
+            echo "---"
+            echo ""
+            echo "## Code Review Comments"
+            echo ""
+            if [ -n "$CODE_COMMENTS_MD" ] && [ "$CODE_COMMENTS_COUNT" -gt 0 ]; then
+              printf '%s\n' "$CODE_COMMENTS_MD"
+            else
+              echo "*No code review comments.*"
+            fi
+          } > "$TMPFILE"
+
+          # Atomic move to final path
+          mv "$TMPFILE" "$FILENAME"
+
+          echo "FILENAME=$FILENAME" >> "$GITHUB_ENV"
+          echo "Generated: $FILENAME"
+
+      - name: Commit PR doc
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add "$FILENAME"
+          git diff --cached --quiet || git commit -m "docs(prs): persist PR #${{ github.event.pull_request.number }} with full conversation"
+          git push
