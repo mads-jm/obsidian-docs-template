@@ -110,7 +110,7 @@ else
             skipped
         elif confirm "  Create $dir/?"; then
             mkdir -p "$VAULT_DIR/$dir"
-            # Add .gitkeep for leaf dirs (skip if dir has an expected subdirectory)
+            # Add .gitkeep for leaf dirs that have no child dir and no canonical index file
             has_child=false
             for other in "${EXPECTED_DIRS[@]}"; do
                 if [[ "$other" == "$dir/"* ]]; then
@@ -118,7 +118,14 @@ else
                     break
                 fi
             done
-            if ! $has_child; then
+            has_index=false
+            for idx_file in "${!INDEX_FILE_DIR[@]}"; do
+                if [[ "${INDEX_FILE_DIR[$idx_file]}" == "$dir" ]]; then
+                    has_index=true
+                    break
+                fi
+            done
+            if ! $has_child && ! $has_index; then
                 touch "$VAULT_DIR/$dir/.gitkeep"
             fi
             echo "    Created: $dir/"
@@ -148,24 +155,19 @@ echo ""
 if [[ ${#MISSING_INDEX[@]} -eq 0 ]]; then
     echo "  All canonical index files present."
 else
-    # Ensure 00 index/ exists first
-    if [[ ! -d "$VAULT_DIR/00 index" ]]; then
-        if ! $DRY_RUN; then
-            mkdir -p "$VAULT_DIR/00 index"
-        fi
-    fi
-
     for f in "${MISSING_INDEX[@]}"; do
-        target="$VAULT_DIR/00 index/$f"
+        local_dir="${INDEX_FILE_DIR[$f]}"
+        target="$VAULT_DIR/$local_dir/$f"
         if $DRY_RUN; then
-            echo "  [DRY RUN] Would create: 00 index/$f"
+            echo "  [DRY RUN] Would create: $local_dir/$f"
             skipped
-        elif confirm "  Create 00 index/$f?"; then
+        elif confirm "  Create $local_dir/$f?"; then
+            mkdir -p "$VAULT_DIR/$local_dir"
             generate_index_stub "$f" "$target"
-            echo "    Created: 00 index/$f"
+            echo "    Created: $local_dir/$f"
             applied
         else
-            echo "    Skipped: 00 index/$f"
+            echo "    Skipped: $local_dir/$f"
             skipped
         fi
     done

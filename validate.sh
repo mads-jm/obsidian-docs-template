@@ -89,56 +89,43 @@ else
 fi
 echo ""
 
-# ── Section 3: Index files (00 index/) ──
+# ── Section 3: Index files (in their respective content directories) ──
 
-echo "── 3. INDEX FILES (00 index/) ──"
+echo "── 3. INDEX FILES ──"
 echo ""
 
 check_index_files
 
-if [[ -d "$VAULT_DIR/00 index" ]]; then
-    for f in "${EXPECTED_INDEX_FILES[@]}"; do
-        if in_array "$f" "${PRESENT_INDEX[@]}"; then
-            echo "  [PASS] $f"
-        else
-            echo "  [MISS] $f"
-        fi
-    done
-
-    echo ""
-    echo "  Extra index files:"
-    if [[ ${#EXTRA_INDEX[@]} -gt 0 ]]; then
-        for f in "${EXTRA_INDEX[@]}"; do
-            echo "    [EXTRA] $f"
-        done
+for f in "${EXPECTED_INDEX_FILES[@]}"; do
+    local_dir="${INDEX_FILE_DIR[$f]}"
+    if in_array "$f" "${PRESENT_INDEX[@]}"; then
+        echo "  [PASS] $local_dir/$f"
     else
-        echo "    (none)"
+        echo "  [MISS] $local_dir/$f"
     fi
+done
 
-    echo ""
-    echo "  Base files (.base views):"
-    check_base_files
-    for f in "${EXPECTED_BASE_FILES[@]}"; do
-        if in_array "$f" "${PRESENT_BASE[@]}"; then
-            echo "  [PASS] $f"
-        else
-            echo "  [MISS] $f"
-        fi
-    done
+echo ""
+echo "  Base files (.base views, in 00 index/):"
+check_base_files
+for f in "${EXPECTED_BASE_FILES[@]}"; do
+    if in_array "$f" "${PRESENT_BASE[@]}"; then
+        echo "  [PASS] 00 index/$f"
+    else
+        echo "  [MISS] 00 index/$f"
+    fi
+done
 
-    echo ""
-    echo "  Kanban boards:"
-    check_kanban_files
-    for f in "${EXPECTED_KANBAN_FILES[@]}"; do
-        if in_array "$f" "${PRESENT_KANBAN[@]}"; then
-            echo "  [PASS] $f"
-        else
-            echo "  [MISS] $f"
-        fi
-    done
-else
-    echo "  00 index/ directory does not exist."
-fi
+echo ""
+echo "  Kanban boards (in 00 index/):"
+check_kanban_files
+for f in "${EXPECTED_KANBAN_FILES[@]}"; do
+    if in_array "$f" "${PRESENT_KANBAN[@]}"; then
+        echo "  [PASS] 00 index/$f"
+    else
+        echo "  [MISS] 00 index/$f"
+    fi
+done
 echo ""
 
 # ── Section 4: Root vault files ──
@@ -305,11 +292,7 @@ if [[ ${#NON_CANONICAL[@]} -gt 0 ]]; then
 fi
 
 if [[ ${#MISSING_INDEX[@]} -gt 0 ]]; then
-    ACTIONS+=("Create missing index files in 00 index/: ${MISSING_INDEX[*]}")
-fi
-
-if [[ ${#EXTRA_INDEX[@]} -gt 0 ]]; then
-    ACTIONS+=("Review extra index files (may be project-specific): ${EXTRA_INDEX[*]}")
+    ACTIONS+=("Create missing index files in their content directories: ${MISSING_INDEX[*]}")
 fi
 
 if [[ ${#MISSING_PLUGINS[@]} -gt 0 ]]; then

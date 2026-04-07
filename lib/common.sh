@@ -9,7 +9,7 @@
 #   - Canonical structure definitions (dirs, index files, plugins, etc.)
 #   - find_vault()        — locate the vault directory in a project root
 #   - check_dirs()        — populate MISSING_DIRS, PRESENT_DIRS, NON_CANONICAL
-#   - check_index_files() — populate MISSING_INDEX, PRESENT_INDEX, EXTRA_INDEX
+#   - check_index_files() — populate MISSING_INDEX, PRESENT_INDEX
 #   - check_base_files()  — populate MISSING_BASE, PRESENT_BASE
 #   - check_plugins()     — populate MISSING_PLUGINS, PRESENT_PLUGINS, EXTRA_PLUGINS
 #   - check_snippets()    — populate MISSING_SNIPPETS, PRESENT_SNIPPETS
@@ -45,6 +45,20 @@ EXPECTED_INDEX_FILES=(
     "SPECS.md"
     "STORIES.md"
     "PRS.md"
+)
+
+# Map: index filename → target directory (relative to vault root)
+declare -A INDEX_FILE_DIR
+INDEX_FILE_DIR=(
+    ["ARCHITECTURE.md"]="04 architecture"
+    ["ADR.md"]="04 architecture/adr"
+    ["CONCEPTS.md"]="01 concepts"
+    ["GUIDES.md"]="03 guides"
+    ["NOTES.md"]="05 notes"
+    ["REFERENCES.md"]="02 references"
+    ["SPECS.md"]="08 specs"
+    ["STORIES.md"]="07 stories"
+    ["PRS.md"]="10 PRs"
 )
 
 # Map: index filename → heading and description for stub generation
@@ -180,32 +194,20 @@ check_dirs() {
 
 # ── Index files checker ──
 
-# Populates: MISSING_INDEX, PRESENT_INDEX, EXTRA_INDEX
+# Populates: MISSING_INDEX, PRESENT_INDEX
+# Each index file is checked in its canonical directory per INDEX_FILE_DIR.
 check_index_files() {
     MISSING_INDEX=()
     PRESENT_INDEX=()
-    EXTRA_INDEX=()
-
-    if [[ ! -d "$VAULT_DIR/00 index" ]]; then
-        MISSING_INDEX=("${EXPECTED_INDEX_FILES[@]}")
-        return
-    fi
 
     for f in "${EXPECTED_INDEX_FILES[@]}"; do
-        if [[ -f "$VAULT_DIR/00 index/$f" ]]; then
+        local dir="${INDEX_FILE_DIR[$f]}"
+        if [[ -f "$VAULT_DIR/$dir/$f" ]]; then
             PRESENT_INDEX+=("$f")
         else
             MISSING_INDEX+=("$f")
         fi
     done
-
-    while IFS= read -r f; do
-        local fname
-        fname="$(basename "$f")"
-        if ! in_array "$fname" "${EXPECTED_INDEX_FILES[@]}" && ! in_array "$fname" "${EXPECTED_KANBAN_FILES[@]}"; then
-            EXTRA_INDEX+=("$fname")
-        fi
-    done < <(find "$VAULT_DIR/00 index" -maxdepth 1 -name '*.md' | sort)
 }
 
 # ── Plugin checker ──
