@@ -12,7 +12,7 @@ Directories use numbered prefixes (`00`-`99`). The canonical set is defined in t
 
 | # | Directory | Purpose |
 |---|-----------|---------|
-| 00 | index/ | Navigation hub — index `.md` files and `.base` views |
+| 00 | index/ | Navigation hub — `.base` views and kanban boards |
 | 01 | concepts/ | Atomic, durable knowledge notes |
 | 02 | references/ | API refs and external documentation |
 | 03 | guides/ | Developer workflow guides |
@@ -53,7 +53,7 @@ tags: []
 ---
 ```
 
-Index files in `00 index/` use an `index` tag.
+Index files live in their respective content directories (e.g. `01 concepts/CONCEPTS.md`) and use an `index` tag.
 
 ## Publishing Workflow
 

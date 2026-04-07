@@ -15,10 +15,8 @@ views:
       property: status
       direction: ASC
     order:
-      - property: date created
-        direction: DESC
+      - date created
   - type: table
     name: Chronological
     order:
-      - property: date created
-        direction: DESC
+      - date created

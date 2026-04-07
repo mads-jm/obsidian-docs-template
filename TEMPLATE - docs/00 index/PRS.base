@@ -5,8 +5,7 @@ views:
   - type: table
     name: Recent First
     order:
-      - property: date merged
-        direction: DESC
+      - date merged
   - type: table
     name: By Reviewer
     filters:
@@ -16,8 +15,7 @@ views:
       property: reviewers
       direction: ASC
     order:
-      - property: date merged
-        direction: DESC
+      - date merged
   - type: table
     name: By Review Result
     filters:
@@ -27,8 +25,7 @@ views:
       property: review-result
       direction: ASC
     order:
-      - property: date merged
-        direction: DESC
+      - date merged
   - type: table
     name: By Tag
     filters:

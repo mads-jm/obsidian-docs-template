@@ -5,8 +5,7 @@ views:
   - type: table
     name: Recent First
     order:
-      - property: date modified
-        direction: DESC
+      - date modified
   - type: table
     name: By Status
     filters:
@@ -16,8 +15,7 @@ views:
       property: status
       direction: ASC
     order:
-      - property: date modified
-        direction: DESC
+      - date modified
   - type: table
     name: By Tag
     filters:

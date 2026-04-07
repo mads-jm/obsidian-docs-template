@@ -19,5 +19,4 @@ views:
   - type: table
     name: Recently Modified
     order:
-      - property: date modified
-        direction: DESC
+      - date modified

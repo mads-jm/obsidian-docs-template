@@ -1,5 +1,5 @@
 ---
-kanban-plugin: basic
+kanban-plugin: board
 ---
 
 ## Inbox
@@ -13,3 +13,9 @@ kanban-plugin: basic
 ## In Review
 
 ## Done
+
+%% kanban:settings
+```
+{"kanban-plugin":"board","list-collapse":[]}
+```
+%%

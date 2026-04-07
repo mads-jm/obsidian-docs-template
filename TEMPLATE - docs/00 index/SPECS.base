@@ -15,8 +15,7 @@ views:
       property: status
       direction: ASC
     order:
-      - property: date modified
-        direction: DESC
+      - date modified
   - type: table
     name: By Tag
     filters:
