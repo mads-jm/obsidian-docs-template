@@ -1,0 +1,46 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: ShellCheck
+        uses: ludeeus/action-shellcheck@2.0.0
+        with:
+          scandir: '.'
+          additional_files: 'lib/common.sh'
+          ignore_paths: 'TEMPLATE - docs'
+
+      - name: Self-validation (zero [MISS] lines)
+        run: |
+          output=$(bash validate.sh .)
+          echo "$output"
+          # Exclude GitHub Pages readiness misses (docs/, CNAME) — only exist after setup.sh
+          miss_count=$(echo "$output" | grep '\[MISS\]' | grep -cv 'docs/\|CNAME' || true)
+          if [[ "$miss_count" -gt 0 ]]; then
+            echo ""
+            echo "FAIL: $miss_count [MISS] line(s) found in validation output."
+            exit 1
+          fi
+          echo "PASS: no [MISS] lines."
+
+      - name: Dry-run migrate (zero proposed actions)
+        run: |
+          output=$(bash migrate.sh . --dry-run)
+          echo "$output"
+          dry_count=$(echo "$output" | grep -c '\[DRY RUN\]' || true)
+          if [[ "$dry_count" -gt 0 ]]; then
+            echo ""
+            echo "FAIL: $dry_count proposed action(s) found in dry-run output."
+            exit 1
+          fi
+          echo "PASS: no proposed actions."
